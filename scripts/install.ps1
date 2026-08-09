@@ -3244,6 +3244,41 @@ function Install-DesktopVoiceDeps {
     }
 }
 
+function Repair-WindowsGetWindowsBinding {
+    param(
+        [Parameter(Mandatory = $true)][string]$InstallDir,
+        [string]$npmExe = 'npm.cmd'
+    )
+
+    if (-not $InstallDir) {
+        throw 'InstallDir is required for Repair-WindowsGetWindowsBinding'
+    }
+
+    $bindingDir = Join-Path $InstallDir 'node_modules\get-windows\lib\binding'
+    if (Test-Path -LiteralPath $bindingDir -PathType Container) {
+        try {
+            $nodeFiles = Get-ChildItem -Path $bindingDir -Filter '*.node' -File -Recurse -ErrorAction SilentlyContinue
+            if ($nodeFiles -and $nodeFiles.Count -gt 0) { return $true }
+        } catch {
+            # ignore
+        }
+    }
+
+    if (-not $npmExe) {
+        return $false
+    }
+
+    Write-Info "Repairing get-windows native binding via npm rebuild..."
+    $prevLocation = Get-Location
+    try {
+        Push-Location $InstallDir
+        & $npmExe rebuild get-windows --workspace apps/desktop 2>&1 | ForEach-Object { "$_" }
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        Pop-Location
+    }
+}
+
 function Install-Desktop {
     # Build apps/desktop into a launchable Hermes.exe. Only called from
     # Stage-Desktop, which is itself only included in the manifest when
@@ -3353,6 +3388,10 @@ function Install-Desktop {
         if ($prevEAP) { $ErrorActionPreference = $prevEAP }
         Pop-Location
         throw
+    }
+    $repairResult = Repair-WindowsGetWindowsBinding -InstallDir $InstallDir -npmExe $npmExe
+    if (-not $repairResult) {
+        throw 'Failed to repair get-windows native binding after desktop dependency install.'
     }
     Pop-Location
 
